@@ -17,6 +17,7 @@
 //   dice-coin
 //   diff-checker
 //   file-converter
+//   file-name-getter
 //   pdf-compressor
 //   fraction-calculator
 //   game-deals
@@ -1015,7 +1016,7 @@ function mountFileConverter(container){
     function opt(v, l, sel){ return '<option value="' + v + '"' + (sel ? ' selected' : '') + '>' + l + '</option>'; }
     function field(id, label, inner, m, f){ return '<div class="field" id="' + id + '-f" data-m="' + m + '"' + (f ? ' data-f="' + f + '"' : '') + '><label for="' + id + '">' + label + '</label>' + inner + '</div>'; }
     body.innerHTML =
-      '<div class="tool-row"><span class="seg slide" id="fv-seg"><i class="seg-thumb"></i>' + Object.keys(MODES).map(function(k, i){ return '<button type="button" data-m="' + k + '"' + (i ? '' : ' class="on"') + '>' + MODES[k].label + '</button>'; }).join('') + '</span></div>' +
+      '<div class="tool-row"><span class="seg slide tabs-line" id="fv-seg"><i class="seg-thumb"></i>' + Object.keys(MODES).map(function(k, i){ return '<button type="button" data-m="' + k + '"' + (i ? '' : ' class="on"') + '>' + MODES[k].label + '</button>'; }).join('') + '</span></div>' +
       '<label class="fv-drop" id="fv-drop" for="fv-file"><b>Drop files here</b> or click to choose<span id="fv-hint"></span></label>' +
       '<input type="file" id="fv-file" multiple hidden data-nopersist>' +
       '<div class="tool-grid">' +
@@ -5115,6 +5116,137 @@ function mountFilenameCleaner(container){
   });
 }
 PLAYABLES['filename-cleaner'] = mountFilenameCleaner;
+
+/* ==================================================================
+   tools / file name getter
+   ================================================================== */
+function mountFileNameGetter(container){
+  mountEmbed(container, 'TOOL / FILE NAME GETTER', function(body){
+    body.innerHTML =
+      '<div class="fng-drop" id="fng-drop" tabindex="0" role="button" aria-label="Drop files or a folder here, or press Enter to choose files">' +
+        '<b>Drop files or a whole folder here</b><span>or choose them below. Nothing is uploaded; names are read in your browser.</span>' +
+        '<div class="tool-row fng-pick"><button type="button" class="game-btn" id="fng-pick-files">Choose files</button><button type="button" class="game-btn secondary" id="fng-pick-folder">Choose folder</button><button type="button" class="game-btn secondary" id="fng-clear">Clear</button></div>' +
+        '<input type="file" id="fng-files" multiple hidden data-nopersist><input type="file" id="fng-folder" webkitdirectory directory multiple hidden data-nopersist>' +
+      '</div>' +
+      '<div class="tool-grid">' +
+        '<label class="field"><span class="field-label">Show</span><select id="fng-show"><option value="name">File name + extension</option><option value="base">Name without extension</option><option value="ext">Extension only</option><option value="path">Relative path</option></select></label>' +
+        '<label class="field"><span class="field-label">Sort</span><select id="fng-sort"><option value="none">Original order</option><option value="az">A to Z</option><option value="za">Z to A</option><option value="natural">Natural (file2 before file10)</option><option value="size">Size, largest first</option></select></label>' +
+        '<label class="field"><span class="field-label">Quotes</span><select id="fng-quote"><option value="none">None</option><option value="single">Single \' \'</option><option value="double">Double " "</option><option value="backtick">Backtick ` `</option></select></label>' +
+        '<label class="field"><span class="field-label">Separator</span><select id="fng-sep"><option value=",">Comma</option><option value=", ">Comma + space</option><option value=";">Semicolon</option><option value="|">Pipe</option><option value="\\t">Tab</option><option value=" ">Space</option><option value="custom">Custom…</option></select></label>' +
+        '<label class="field" id="fng-custom-wrap" hidden><span class="field-label">Custom separator</span><input id="fng-custom" placeholder="e.g. , OR "></label>' +
+        '<label class="field"><span class="field-label">Filter by extension</span><input id="fng-filter" placeholder="e.g. jpg, png (blank = all)"></label>' +
+      '</div>' +
+      '<div class="tool-row fng-opts">' +
+        '<label><input type="checkbox" id="fng-dedupe"> Remove duplicates</label>' +
+        '<label><input type="checkbox" id="fng-case"> Ignore case when comparing</label>' +
+        '<label><input type="checkbox" id="fng-hidden"> Include hidden files</label>' +
+        '<label><input type="checkbox" id="fng-wrap"> Wrap joined text in ( )</label>' +
+      '</div>' +
+      '<div id="fng-status" class="tool-msg" role="status">No files yet. Drop some above.</div>' +
+      '<div class="fng-cols">' +
+        '<div class="field"><span class="field-label">One per row <span id="fng-count1" class="fng-count"></span></span><textarea id="fng-list" class="tool-textarea" rows="12" readonly spellcheck="false" aria-label="File names, one per row"></textarea>' +
+          '<div class="tool-row"><button type="button" class="game-btn" id="fng-copy-list" disabled>Copy list</button><button type="button" class="game-btn secondary" id="fng-dl" disabled>Download .txt</button></div></div>' +
+        '<div class="field"><span class="field-label">Joined <span id="fng-count2" class="fng-count"></span></span><textarea id="fng-joined" class="tool-textarea" rows="12" readonly spellcheck="false" aria-label="File names joined with a separator"></textarea>' +
+          '<div class="tool-row"><button type="button" class="game-btn" id="fng-copy-joined" disabled>Copy joined</button></div></div>' +
+      '</div>';
+
+    var $ = function(s){ return body.querySelector(s); };
+    var records = []; // {name, path, size}
+
+    function splitName(n){ var d = n.lastIndexOf('.'); return d > 0 ? {base: n.slice(0, d), ext: n.slice(d + 1)} : {base: n, ext: ''}; }
+    function addRecord(name, path, size){ records.push({name: name, path: path || name, size: size || 0}); }
+
+    /* Walk a dropped directory entry tree (readEntries returns batches, so loop until empty). */
+    function readAllEntries(reader){
+      return new Promise(function(resolve, reject){
+        var all = [];
+        (function next(){ reader.readEntries(function(batch){ if(!batch.length) return resolve(all); all = all.concat(Array.prototype.slice.call(batch)); next(); }, reject); })();
+      });
+    }
+    async function walk(entry, prefix){
+      if(entry.isFile){
+        await new Promise(function(res){ entry.file(function(f){ addRecord(f.name, prefix + f.name, f.size); res(); }, function(){ res(); }); });
+      } else if(entry.isDirectory){
+        var kids = await readAllEntries(entry.createReader());
+        for(var i = 0; i < kids.length; i++) await walk(kids[i], prefix + entry.name + '/');
+      }
+    }
+    function addFileList(list){
+      Array.prototype.forEach.call(list || [], function(f){ addRecord(f.name, f.webkitRelativePath || f.name, f.size); });
+    }
+
+    function naturalCmp(a, b){ return a.localeCompare(b, undefined, {numeric: true, sensitivity: 'base'}); }
+    function sepValue(){ var v = $('#fng-sep').value; if(v === 'custom') return $('#fng-custom').value; return v === '\\t' ? '\t' : v; }
+    function quote(s){ var q = $('#fng-quote').value; return q === 'single' ? "'" + s.replace(/'/g, "''") + "'" : q === 'double' ? '"' + s.replace(/"/g, '""') + '"' : q === 'backtick' ? '`' + s + '`' : s; }
+
+    function compute(){
+      var show = $('#fng-show').value, sort = $('#fng-sort').value, dedupe = $('#fng-dedupe').checked, ic = $('#fng-case').checked, hidden = $('#fng-hidden').checked;
+      var exts = $('#fng-filter').value.toLowerCase().split(/[\s,;]+/).map(function(e){ return e.replace(/^\./, ''); }).filter(Boolean);
+      var rows = records.filter(function(r){
+        if(!hidden && /(^|\/)\./.test(r.path)) return false;
+        if(exts.length && exts.indexOf(splitName(r.name).ext.toLowerCase()) < 0) return false;
+        return true;
+      }).map(function(r){
+        var p = splitName(r.name);
+        var text = show === 'base' ? p.base : show === 'ext' ? p.ext : show === 'path' ? r.path : r.name;
+        return {text: text, size: r.size};
+      }).filter(function(r){ return r.text !== ''; });
+      if(sort === 'az') rows.sort(function(a, b){ return a.text.localeCompare(b.text, undefined, {sensitivity: 'base'}); });
+      else if(sort === 'za') rows.sort(function(a, b){ return b.text.localeCompare(a.text, undefined, {sensitivity: 'base'}); });
+      else if(sort === 'natural') rows.sort(function(a, b){ return naturalCmp(a.text, b.text); });
+      else if(sort === 'size') rows.sort(function(a, b){ return b.size - a.size; });
+      var removed = 0;
+      if(dedupe){
+        var seen = {};
+        rows = rows.filter(function(r){ var k = ic ? r.text.toLowerCase() : r.text; if(seen[k]) { removed++; return false; } seen[k] = true; return true; });
+      }
+      return {names: rows.map(function(r){ return r.text; }), removed: removed};
+    }
+
+    function render(){
+      var out = compute(), names = out.names;
+      var list = names.join('\n');
+      var joined = names.map(quote).join(sepValue());
+      if($('#fng-wrap').checked && joined) joined = '(' + joined + ')';
+      $('#fng-list').value = list;
+      $('#fng-joined').value = joined;
+      $('#fng-count1').textContent = names.length ? '(' + names.length + ')' : '';
+      $('#fng-count2').textContent = names.length ? '(' + names.length + ')' : '';
+      ['#fng-copy-list', '#fng-dl', '#fng-copy-joined'].forEach(function(s){ $(s).disabled = !names.length; });
+      $('#fng-status').textContent = !records.length ? 'No files yet. Drop some above.'
+        : names.length + ' name' + (names.length === 1 ? '' : 's') + ' from ' + records.length + ' file' + (records.length === 1 ? '' : 's') + (out.removed ? ' · ' + out.removed + ' duplicate' + (out.removed === 1 ? '' : 's') + ' removed' : '') + '.';
+    }
+
+    var drop = $('#fng-drop');
+    ['dragenter', 'dragover'].forEach(function(t){ drop.addEventListener(t, function(e){ e.preventDefault(); drop.classList.add('over'); }); });
+    ['dragleave', 'drop'].forEach(function(t){ drop.addEventListener(t, function(e){ e.preventDefault(); drop.classList.remove('over'); }); });
+    drop.addEventListener('drop', async function(e){
+      var dt = e.dataTransfer; if(!dt) return;
+      $('#fng-status').textContent = 'Reading…';
+      try{
+        var items = dt.items ? Array.prototype.slice.call(dt.items) : [];
+        var entries = items.map(function(it){ return it.webkitGetAsEntry ? it.webkitGetAsEntry() : null; }).filter(Boolean);
+        if(entries.length){ for(var i = 0; i < entries.length; i++) await walk(entries[i], ''); }
+        else addFileList(dt.files);
+      }catch(err){ $('#fng-status').textContent = 'Could not read everything that was dropped: ' + (err && err.message || 'unknown error'); }
+      render();
+    });
+    drop.addEventListener('keydown', function(e){ if((e.key === 'Enter' || e.key === ' ') && e.target === drop){ e.preventDefault(); $('#fng-files').click(); } });
+    $('#fng-pick-files').addEventListener('click', function(){ $('#fng-files').click(); });
+    $('#fng-pick-folder').addEventListener('click', function(){ $('#fng-folder').click(); });
+    $('#fng-files').addEventListener('change', function(){ addFileList(this.files); this.value = ''; render(); });
+    $('#fng-folder').addEventListener('change', function(){ addFileList(this.files); this.value = ''; render(); });
+    $('#fng-clear').addEventListener('click', function(){ records = []; render(); });
+    ['#fng-show', '#fng-sort', '#fng-quote', '#fng-sep', '#fng-custom', '#fng-filter', '#fng-dedupe', '#fng-case', '#fng-hidden', '#fng-wrap'].forEach(function(s){
+      $(s).addEventListener('input', function(){ if(s === '#fng-sep') $('#fng-custom-wrap').hidden = this.value !== 'custom'; render(); });
+    });
+    $('#fng-copy-list').addEventListener('click', function(){ copyText($('#fng-list').value, 'List'); });
+    $('#fng-copy-joined').addEventListener('click', function(){ copyText($('#fng-joined').value, 'Joined text'); });
+    $('#fng-dl').addEventListener('click', function(){ saveBlob('file-names.txt', new Blob([$('#fng-list').value + '\n'], {type: 'text/plain'})); });
+    render();
+  });
+}
+PLAYABLES['file-name-getter'] = mountFileNameGetter;
 
 /* ==================================================================
    tools / image metadata viewer and remover

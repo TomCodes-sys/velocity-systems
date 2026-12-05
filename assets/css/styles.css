@@ -571,7 +571,7 @@ main:focus{outline:none}
 .recent-clear{border-style:dashed}
 
 /* ---- Saved data panel (Settings) ---- */
-.settings-data{padding:32px;border-top:1px solid var(--line);max-width:920px}
+.settings-data{padding:32px;border-top:1px solid var(--line);max-width:none}
 .data-rows{border:1px solid var(--line);border-radius:var(--rad);background:var(--surface-1)}
 .data-row{display:grid;grid-template-columns:1fr auto 90px;gap:14px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px}
 .data-row:last-child{border-bottom:0}
@@ -1400,8 +1400,7 @@ html[data-rail="collapsed"] .workspace{width:calc(100% - 64px)}
 @media(prefers-reduced-motion:reduce){.nav-pin-link{transition:none}}
 
 /* Reserve a real, bounded region for pinned shortcuts so overflow can be measured accurately. */
-.nav-pins{max-width:min(52vw,760px);min-width:0;flex-shrink:1;overflow:visible}
-@media(max-width:1100px){.nav-pins{max-width:44vw}}
+.nav-pins{flex:1 1 0;min-width:0;max-width:none;overflow:visible}
 @keyframes vs-page-enter{from{opacity:.82}to{opacity:1}}
 /* Velocity Systems supplied logo mark */
 .brand-logo-img{display:block;object-fit:contain;width:32px;height:32px;flex:0 0 32px;border-radius:0;background:transparent}
@@ -1780,7 +1779,7 @@ a,button,summary,select,[role=button],label{touch-action:manipulation}
 input::placeholder,textarea::placeholder{color:var(--muted);opacity:.9}
 
 /* ---- Settings: gap between choice buttons ---- */
-.setting-row>div:not(.font-grid){gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.setting-row>div:not(.font-grid){gap:8px;flex-wrap:wrap;justify-content:flex-end}
 
 /* ---- Gradient angle control ---- */
 .angle-ctl{display:flex;align-items:center;gap:12px;height:36px}
@@ -1808,3 +1807,23 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:.9}
 .seg-thumb{position:absolute;left:0;top:0;width:var(--w,0);height:var(--h,0);transform:translate(var(--x,0),var(--y,0));background:var(--accent);z-index:0;pointer-events:none;transition:transform .32s cubic-bezier(.3,1.3,.5,1),width .32s cubic-bezier(.3,1.3,.5,1),height .2s}
 .seg-thumb.nomove{transition:none}
 @media(prefers-reduced-motion:reduce){.seg-thumb,.seg.slide button{transition:none}}
+/* pin bar: search keeps a fixed share, pins use all remaining space before overflowing into the menu */
+.command-bar:has(.nav-pin-link) .global-search{flex:0 1 340px}
+.nav-pins{justify-content:flex-start}
+/* file name getter */
+.fng-drop{border:1px dashed var(--line);border-radius:var(--rad);padding:22px 18px;display:grid;gap:6px;text-align:center;justify-items:center;background:var(--surface-1);transition:border-color .15s,background-color .15s}
+.fng-drop:focus-visible,.fng-drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface-1));outline:none}
+.fng-drop span{color:var(--muted);font-size:13px}
+.fng-pick{justify-content:center;margin-top:6px}
+.fng-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
+.fng-count{color:var(--muted);font-weight:400}
+.fng-cols textarea{font-family:var(--mono,ui-monospace,monospace);font-size:12.5px;white-space:pre;overflow:auto;width:100%}
+.fng-drop{margin-bottom:14px}.fng-opts{margin:12px 0 4px;gap:8px 18px}.fng-cols{margin-top:10px}
+/* underline tabs: converter category menu uses a sliding underline instead of the filled pill */
+.seg.slide.tabs-line{background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;overflow:visible;gap:2px}
+.seg.slide.tabs-line button{border:0;padding:10px 16px;font-size:12px;border-radius:0;transition:color .2s,transform .12s}
+.seg.slide.tabs-line button:active{transform:translateY(1px)}
+.seg.slide.tabs-line button.on{color:var(--text);background:none}
+.seg.slide.tabs-line .seg-thumb{top:auto;bottom:-1px;height:2px;transform:translateX(var(--x,0));transition:transform .28s cubic-bezier(.65,0,.25,1),width .28s cubic-bezier(.65,0,.25,1)}
+.seg.slide.tabs-line .seg-thumb.nomove{transition:none}
+@media(prefers-reduced-motion:reduce){.seg.slide.tabs-line .seg-thumb,.seg.slide.tabs-line button{transition:none}}
